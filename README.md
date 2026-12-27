@@ -1,261 +1,229 @@
-# Self-Service Data Quality Assessment Platform
+# Tidyset
 
-Senior thesis prototype (AUCA, Computer Software Engineering). A user uploads a CSV or
-Excel file and receives a dataset profile, rule-based quality findings (completeness,
-uniqueness, validity, consistency), and possible numeric anomalies (IQR baseline),
-each with an explanation.
+Find what is wrong with a spreadsheet, and fix it step by step, without writing code.
 
-## Repository layout
+Upload a CSV or Excel file. Tidyset profiles every column, checks it against quality rules,
+flags unusual values, and shows you exactly which cells have problems and why. It then
+suggests fixes. You preview each change on your data and approve it before it happens. The
+original file is never changed: every fix makes a new version, and you can view or download
+any version, the original included.
 
-```
-backend/        FastAPI + Pandas API
-  app/
-    api/        routers and endpoints
-    core/       settings, logging, error handling, request middleware
-    schemas/    request/response models (the API contract)
-    services/   uploads, profiling, quality checks, anomaly detection
-  tests/        pytest tests
-frontend/       Next.js + TypeScript dashboard
-evaluation/     labelled synthetic fixtures, ground truth, results (Phase 1.5)
-  generate_fixtures.py   recreates fixtures/, ground_truth/ and samples/invalid/
-  configs/               the settings (AnalysisConfig) used for each fixture
-docs/           API contract (api-contract.md), JSON examples, thesis notes
-```
+![The Overview page: a summary of the problems and a map of where they are](docs/guide/img/overview.jpg)
 
-## Requirements
+## What it does
 
-- Python 3.10 or newer (`python3 --version`)
-- Node.js 20.9 or newer, with npm (`node --version`)
-- PostgreSQL (from Phase 7)
+- **Profile**: row and column counts, the type of each column (with the reason it was chosen),
+  missing values, distinct values and number statistics.
+- **Quality checks**: completeness, uniqueness, validity and consistency, with the rows and
+  example values behind every finding. Optional rules for required columns, allowed ranges,
+  expected types, date formats and totals (for example `quantity × price = total`).
+- **Unusual values**: an IQR check on number columns, plus an optional Isolation Forest.
+- **Suggested fixes**: each finding becomes a proposed fix with a plain-language explanation
+  and its risks. Problems that only a person can judge, such as unusual values or totals that
+  don't add up, are marked for review instead.
+- **10 cleaning operations**: remove duplicates, remove empty rows, trim spaces, change case,
+  replace values, handle missing values, convert types, standardize dates, map categories,
+  and rename or drop columns.
+- **Plain-language requests**: type "remove the empty rows and make all dates YYYY-MM-DD" and
+  get a plan of steps to preview.
+- **Versions and history**: every applied step makes a new version. The history lists them, and
+  you can save a set of steps as a recipe to replay on next month's file.
+- **Export**: download any version as CSV or Excel. Cells that would run as spreadsheet formulas
+  are made safe.
+- **Accounts**: sign in with Google or an email link (no passwords). Each user sees only
+  their own files.
 
-All commands below start in the **`Coding`** folder (the one that contains this README).
-The backend and frontend each need their own terminal window.
+![The Clean page: a plan of steps with a preview before anything changes](docs/guide/img/clean.jpg)
 
-## Run the backend
+## How AI is used, and how it is limited
 
-### First time only: create the virtual environment
+AI is optional. Without it, the checks, suggested fixes and cleaning tools all work. With a
+provider configured, AI can write fixes, turn plain-language requests into plans, suggest
+quality rules and answer questions about a dataset.
+
+- **The AI never sees the file.** It receives a summary: column names and types, counts, value
+  patterns (`Bishkek` becomes `Aaaaaaa`) and a few examples with emails, phone numbers and
+  long numbers masked. Everything is sent inside data fences, so text in a cell can't act as
+  an instruction.
+- **The AI only proposes.** Every suggestion is checked by code against the real data before you
+  see it. It must point to a real problem, use an allowed operation with valid settings, use
+  columns that exist and only the ones the problem is about, and suit their type. It must not
+  invent values, must actually change something, and must never remove more than half of the
+  rows. Blocked suggestions are listed with the reason
+  ([`ai_guardrails.py`](backend/app/services/ai_guardrails.py)).
+- **Nothing runs without your approval.** AI suggestions go through the same preview →
+  approve → apply flow as the rule-based ones.
+- **Several free providers, one fallback chain.** Groq, Google Gemini, OpenRouter or a local
+  Ollama model. If one fails or is rate-limited, the next one answers. If none answers, the
+  rule-based suggestions are shown.
+- **Every AI result records its provider, model and prompt version.** Prompts and answers are
+  not stored.
+- **Each user has a daily AI limit** (`AI_DAILY_LIMIT`, default 50 requests per 24 hours).
+
+## Tech stack
+
+| Part | Technology |
+|---|---|
+| API | Python 3.12, FastAPI, Pydantic, pandas, pyarrow, scikit-learn |
+| Database | PostgreSQL on Supabase (SQLite for local development), SQLAlchemy, Alembic |
+| Website | Next.js 16, React 19, TypeScript, Tailwind CSS 4 |
+| Sign-in | Supabase Auth (Google, email link or code), emails sent through Resend |
+| AI | Groq, Google Gemini, OpenRouter, Ollama, through one provider layer |
+
+## Quick start
+
+You need Python 3.10 or newer and Node.js 20.9 or newer. Run the API and the website in two
+terminal windows, both starting in the folder that contains this README.
+
+**1. API**
 
 ```bash
 cd backend
-python3 -m venv .venv               # creates backend/.venv
-source .venv/bin/activate           # prompt now starts with (.venv)
-python -m pip install -r requirements.txt
-cp .env.example .env                # local settings; edit if needed
-```
-
-### Every time
-
-```bash
-cd backend
-source .venv/bin/activate
-python -m uvicorn app.main:app --reload
-```
-
-- Health check: http://localhost:8000/api/health
-- API docs: http://localhost:8000/docs
-- Tests (with the environment activated, inside `backend`): `python -m pytest`
-- Stop the server with `Ctrl+C`; leave the environment with `deactivate`.
-
-`python -m uvicorn` and `python -m pytest` always use the Python of the active
-environment, so they keep working even if a script in `.venv/bin` is out of date.
-
-### Troubleshooting the virtual environment
-
-A virtual environment stores its full folder path. **If the project folder is moved or
-renamed, the old `.venv` stops working**, with errors such as
-`.venv/bin/uvicorn: … python3.12: No such file or directory`.
-Running `python3 -m venv .venv` again does not repair it. Delete it and create it again:
-
-```bash
-cd backend
-deactivate 2>/dev/null              # leave any active environment first
-rm -rf .venv
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+cp .env.example .env
+python -m alembic upgrade head
+python -m uvicorn app.main:app --reload
 ```
 
-Use only `backend/.venv`. If an older `.venv` exists directly in `Coding`, you can delete it.
-
-### Settings
-
-Settings are read from environment variables or `backend/.env`
-(see `backend/.env.example`): `ENVIRONMENT`, `LOG_LEVEL`, `LOG_FORMAT` (text or json),
-`CORS_ORIGINS` (comma-separated), `MAX_UPLOAD_MB`, and `DATABASE_URL` (from Phase 7).
-
-## Try an upload
-
-With both servers running, open http://localhost:3000 and upload
-`evaluation/fixtures/quality_records.csv` (or `.xlsx`). Open "Quality rules" and click
-"Load the rules for quality_records" to run the full set of checks. The files in
-`evaluation/samples/invalid/` show each error message. From a terminal:
-
-```bash
-curl -F "file=@evaluation/fixtures/quality_records.csv" http://localhost:8000/api/analyses
-
-# with the evaluation rules
-curl -F "file=@evaluation/fixtures/quality_records.csv" \
-     -F "config=<evaluation/configs/quality_records.json" http://localhost:8000/api/analyses
-```
-
-To regenerate the sample files: `python evaluation/generate_fixtures.py`
-(from the `Coding` folder, with the backend environment active).
-
-## Accounts and database (A1)
-
-Without any setup the app runs in **dev mode**: no sign-in, a local SQLite database
-(`backend/dev.db`) and one dev user. To use real accounts:
-
-1. **Supabase project** (a new one for this app): copy the Project URL, the publishable
-   (anon) key, and the database "Session pooler" connection string.
-2. **Google sign-in:** create an OAuth client in Google Cloud and enter its client ID and
-   secret under Supabase → Authentication → Sign In / Providers → Google.
-3. **Email links through Resend:** create a Resend API key and verify a sending domain,
-   then enter Resend's SMTP details under Supabase → Authentication → Emails → SMTP settings.
-4. Supabase → Authentication → URL Configuration: add `http://localhost:3000` (and later
-   the Vercel address) to the redirect URLs.
-5. `backend/.env`: `AUTH_MODE=supabase`, `SUPABASE_URL=…`, `DATABASE_URL=…`, then create the tables:
-   ```bash
-   cd backend && source .venv/bin/activate
-   python -m pip install -r requirements.txt
-   python -m alembic upgrade head
-   ```
-   Run `python -m alembic upgrade head` again whenever a new migration is added
-   (A2 adds `0003`, the table of applied cleaning steps; A3 adds `0004`, the recommendations; A4 adds `0005`, the log of AI calls; A5 adds `0006`, the AI runs and their guardrail results).
-6. `frontend/.env.local`: `NEXT_PUBLIC_SUPABASE_URL=…`, `NEXT_PUBLIC_SUPABASE_ANON_KEY=…`,
-   then `npm install` and restart both servers.
-
-Keys and passwords go only in the two `.env` files, which git ignores.
-
-## AI providers (A4)
-
-AI is optional: with no keys the product works with the rule-based suggestions only.
-
-1. Create free keys at Groq, Google AI Studio (Gemini) and OpenRouter.
-2. Put them **only** in `backend/.env` (never in chat, never in the frontend, never in git):
-   ```
-   LLM_CHAIN=groq,gemini,openrouter
-   GROQ_API_KEY=...
-   GEMINI_API_KEY=...
-   OPENROUTER_API_KEY=...
-   ```
-   The order is the preference order. Free tiers change models often: if a provider reports
-   `bad_request`, check the model name in its dashboard and set `GROQ_MODEL`, `GEMINI_MODEL` or
-   `OPENROUTER_MODEL`. `ollama` (a model on your own computer, no key) can be added to the chain.
-3. Test each key: `python scripts/check_ai.py` (prints OK or the reason, never the key).
-4. Signed in, `GET /api/ai/status` shows what is ready and your usage; `POST /api/ai/ping` sends a tiny test.
-
-For offline development use `LLM_CHAIN=fake`. Real calls record the provider, model and prompt
-version in the `llm_calls` table, never the prompt or answer text.
-
-## AI recommendations and guardrails (A5)
-
-On the **Clean** tab, **Ask AI** sends the model a masked summary of the findings (column names,
-types, counts, value shapes and masked examples, never the file). The model proposes steps from
-the operation registry; `backend/app/services/ai_guardrails.py` checks every suggestion with code
-and the real data before anyone sees it: real finding, allowed operation, valid parameters,
-existing columns, only the finding's columns, suitable column type, no invented values, runs and
-changes something, never removes more than half of the rows. Suggestions that pass appear marked
-**AI** next to the rule-based ones and go through the same preview → approve → apply flow;
-blocked ones are listed with the reason. If no provider answers, the rule-based suggestions are
-shown. Each AI suggestion records the provider, model and prompt version.
-
-Guardrail evaluation (E3, offline, about 40 cases including prompt injection in cells and provider
-failures):
-
-```bash
-cd backend
-python ../evaluation/evaluate_guardrails.py   # writes evaluation/results/guardrails.csv
-```
-
-The same cases run in `pytest`, so a change that weakens a guardrail fails the tests.
-
-## Plain-language commands, export and recipes (A6, A8)
-
-On the **Clean** tab, say what you want ("remove the empty rows and make all dates YYYY-MM-DD").
-The model only proposes steps; code checks them and you approve the preview. The plan is requested
-in JSON mode and validated by the backend (provider tool calling is not used). Without a provider
-key, `LLM_CHAIN=fake` gives an offline demo that matches a few keywords and is not a language model.
-
-The **Data** tab downloads any current version as CSV or XLSX. **History** saves the applied steps
-as a recipe, which the Clean tab of a later upload can preview and apply.
-
-Recipes need one new table: run `alembic upgrade head` in `backend/` (migration 0007).
-
-## Suggested rules, questions and limits (A7, A9)
-
-On the **Quality** tab, **Suggest rules with AI** fills the rules box with rules that code has
-checked against the table (existing columns, numbers only for ranges, known date formats); the
-ones left out are listed with the reason. Nothing runs until you check again. The **Overview**
-tab has **Ask about this data**, answered from a summary of the checks, never the rows.
-
-Each user gets `AI_DAILY_LIMIT` AI requests per 24 hours (default 50). Deployment steps are in
-[docs/deployment.md](docs/deployment.md).
-
-## Evaluation (A10)
-
-From `Coding/`:
-
-```bash
-backend/.venv/bin/python -m evaluation.run
-```
-
-Runs E1 (issue detection), E2 (planning, offline models only), E3 (guardrails), E5
-(transformations), E6 (before and after) and E7 (performance) and writes `evaluation/results/`.
-For E2 on real models set the keys in `backend/.env`, then add
-`--experiment e2 --models groq,gemini`. In E2, `reference` only checks that the hand-written plans
-are valid and `fake` is the keyword demo: neither is a model result. E6 counts fewer rule
-violations, which does not show that the data is factually correct.
-
-## API contract
-
-Request and response formats are defined in `backend/app/schemas/`, mirrored in
-`frontend/src/lib/types.ts`, and described in `docs/api-contract.md`.
-Every error has the shape `{"error": {"code", "message", "details", "request_id"}}`,
-and every response carries an `X-Request-ID` header that also appears in the server log.
-
-## Deployment plan
-
-- Frontend: Vercel (Hobby)
-- Backend: AWS (Lightsail or Lambda), HTTPS required
-- Database: Supabase PostgreSQL (report results only; raw uploads are never stored)
-
-## Run the frontend
-
-In a second terminal, starting in the `Coding` folder:
+**2. Website**
 
 ```bash
 cd frontend
-cp .env.example .env.local          # first time only
-npm install                         # first time, and after package.json changes
+cp .env.example .env.local
+npm install
 npm run dev
 ```
 
-Open http://localhost:3000. With the backend running, the "Backend status" panel turns
-green and shows a request ID. If you move or rename the project folder, delete
-`frontend/node_modules` and `frontend/.next`, then run `npm install` again.
+Open http://localhost:3000. With the example settings the app runs in **dev mode**: no sign-in,
+one local user and a local SQLite database (`backend/dev.db`).
 
-## Status
+**3. Try it**
 
-- [x] Day 1 — specification, dataset and evaluation plan, comparable tools
-- [x] Phase 2.1 — repository and folder structure
-- [x] Phase 2.2 — FastAPI backend and Next.js frontend skeletons
-- [x] Phase 2.3 — frontend calls the backend health check
-- [x] Phase 2.4 — API request/response formats
-- [x] Phase 2.5 — configuration, logging, error handling
-- [x] Day 3 — safe CSV and Excel upload (`POST /api/analyses`)
-- [x] Phase 4.1–4.2 — row/column counts and column type inference (with reasons)
-- [x] Phase 4.3–4.4 — numeric statistics and the full profile response
-- [x] Day 5 — data quality checks with evidence (finds all 5 labelled issues, no false positives)
-- [x] Day 6 — anomaly detection: IQR baseline + optional Isolation Forest (both find all 3 injected anomalies)
-- [x] A1 — accounts, workspaces, database, dataset sessions with versions and expiry
-- [x] A2 — transformation engine: 10 operations, preview, approval, apply with version check, new versions
-- [x] A3 — rule-based recommendations: findings → proposed steps with explanation and risks, approval required
-- [x] A4 — LLM provider layer: one call path for every AI task, fallback chain, prompt templates, tracing
-- [x] UI redesign — landing page, sign-in page, sidebar app, dataset pages with tabs (Overview, Data, Quality, Anomalies, Clean, History), problem map and charts
-- [x] A5 — AI recommendations with a guardrail validator (37 E3 cases: 0 unsafe suggestions shown, all failures fall back)
-- [x] A6 — plain-language commands: request → checked plan → preview → approval
-- [x] A7 — AI-suggested rules and questions about the data
-- [x] A8 — export (CSV, XLSX, formula-injection protection) and recipes
-- [ ] A9 — daily AI limit and deployment files done; hosting not set up yet
-- [ ] A10 — evaluation runner and offline experiments done; real-model E2, E4 and review of the cases still open
+Upload `evaluation/fixtures/messy_customers.csv`, a small invented file with empty rows, extra
+spaces, mixed date formats and spelling variants. To try the AI features without any keys, add
+`LLM_CHAIN=fake` to `backend/.env` and restart the API. That uses an offline demo answerer. It is
+not a language model, but the whole flow can be tried with it.
+
+API documentation: http://localhost:8000/docs · Health check: http://localhost:8000/api/health
+
+## Configuration
+
+Settings come from environment variables or `backend/.env` and `frontend/.env.local`. Both
+`.env.example` files explain every setting. Real `.env` files are ignored by git; keep keys and
+passwords only there, never in the frontend or in commits.
+
+### Accounts (Supabase)
+
+1. Create a Supabase project. Note the project URL, the publishable (anon) key and the
+   "Session pooler" database connection string.
+2. **Google sign-in:** create an OAuth client in Google Cloud, then enter its client ID and
+   secret under Supabase → Authentication → Sign In / Providers → Google.
+3. **Email links:** create a Resend API key and verify a sending domain, then enter Resend's
+   SMTP details under Supabase → Authentication → Emails → SMTP settings.
+4. Under Supabase → Authentication → URL Configuration, add `http://localhost:3000` (and later
+   your production address) to the redirect URLs.
+5. In `backend/.env` set `AUTH_MODE=supabase`, `SUPABASE_URL` and `DATABASE_URL`, then run
+   `python -m alembic upgrade head`.
+6. In `frontend/.env.local` set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+7. Restart both servers. `python scripts/check_setup.py` (inside `backend`) checks the
+   database, tables and sign-in settings.
+
+### AI providers
+
+Create free keys at [Groq](https://console.groq.com), [Google AI Studio](https://aistudio.google.com)
+and/or [OpenRouter](https://openrouter.ai), and add them to `backend/.env`:
+
+```
+LLM_CHAIN=groq,gemini,openrouter
+GROQ_API_KEY=...
+GEMINI_API_KEY=...
+OPENROUTER_API_KEY=...
+```
+
+The order of `LLM_CHAIN` is the order of preference; list only the providers you have keys for.
+`ollama` runs a model on your own computer, with no key and nothing leaving the machine. Free
+tiers change their models often. If a provider reports `bad_request`, look up a current model
+name in its dashboard and set `GROQ_MODEL`, `GEMINI_MODEL` or `OPENROUTER_MODEL`.
+
+Check each key with `python scripts/check_ai.py` (inside `backend`). It prints OK or the reason
+for each provider and never prints a key.
+
+## Project structure
+
+```
+backend/        FastAPI API
+  app/
+    api/        routes
+    core/       settings, logging, errors, request IDs
+    db/         database models
+    llm/        AI providers, fallback chain, prompts, masking, tracing
+    schemas/    request and response models (the API contract)
+    services/   uploads, profiling, checks, anomalies, cleaning, suggestions, AI guardrails, export
+  migrations/   database migrations (Alembic)
+  scripts/      check_setup.py, check_ai.py
+  tests/        pytest tests (offline, no keys needed)
+frontend/       Next.js website
+  src/app/          pages
+  src/components/   page sections, charts, forms
+  src/lib/          API client, types, sign-in
+evaluation/     example files with known problems, test cases, benchmark runner and results
+docs/           API contract, deployment guide, user guide, demo script
+```
+
+## Tests and benchmarks
+
+```bash
+cd backend
+source .venv/bin/activate
+python -m pytest -q
+```
+
+The tests run offline with a scripted fake AI provider, so no keys or network are needed. They
+include every AI safety case: a change that weakens a guardrail makes them fail.
+
+For the website: `npm run lint` and `npm run build` inside `frontend`.
+
+The benchmark runner measures issue detection, plan accuracy, guardrails, transformation
+correctness, before-and-after quality and speed on the example files, and writes CSV files to
+`evaluation/results/`:
+
+```bash
+backend/.venv/bin/python -m evaluation.run                                  # offline
+backend/.venv/bin/python -m evaluation.run --experiment e2 --models groq,gemini  # real models, needs keys
+```
+
+`evaluation/evaluate_guardrails.py` runs only the AI safety cases and prints a summary. They
+include unknown operations, columns that don't exist, invented values, prompt injection hidden in
+a cell, and provider failures.
+
+## Deployment
+
+The website runs on Vercel, the API as a container on any host with HTTPS (a `Dockerfile` is in
+`backend/`), and the database and sign-in on Supabase. Steps and settings:
+[docs/deployment.md](docs/deployment.md).
+
+## Data handling
+
+- Uploaded files are kept as working copies for `DATASET_TTL_HOURS` (default 24) and can be
+  deleted at any time; reports stay. Each user sees only their own data.
+- Production refuses dev mode, so every request needs a valid sign-in.
+- Uploads are limited by size (`MAX_UPLOAD_MB`), and Excel files also by how large they become
+  when unpacked (`MAX_XLSX_UNCOMPRESSED_MB`).
+- Every error has the shape `{"error": {"code", "message", "details", "request_id"}}`, and every
+  response carries an `X-Request-ID` that also appears in the server log.
+
+Full API reference: [docs/api-contract.md](docs/api-contract.md).
+
+## Troubleshooting
+
+- **`.venv/bin/...: No such file or directory` after moving or renaming the folder:** a virtual
+  environment stores its full path. Delete `backend/.venv` and create it again (step 1 of the
+  quick start).
+- **The website shows old styling or a blank page:** stop `npm run dev`, delete
+  `frontend/.next`, and start it again.
+- **"Server is not answering":** the API isn't running, or isn't on port 8000 (`BACKEND_URL` in
+  `frontend/.env.local`).
+- **A file says its working copy has expired:** working copies last `DATASET_TTL_HOURS`. Upload it
+  again.

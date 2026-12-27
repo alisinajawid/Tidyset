@@ -4,7 +4,7 @@ import { useId } from "react";
 
 import type { DateFormat, Step, StepOperation } from "@/lib/types";
 
-/** The 10 operations, in the order of the thesis spec. removes: shown before choosing. */
+/** The 10 operations, in a fixed order. removes: shown before choosing. */
 export const OPERATIONS: { name: StepOperation; label: string; removes: "never" | "always" | "depends" }[] = [
   { name: "remove_duplicates", label: "Remove duplicate rows", removes: "always" },
   { name: "remove_empty_rows", label: "Remove empty rows", removes: "always" },

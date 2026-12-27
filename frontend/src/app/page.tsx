@@ -176,7 +176,7 @@ export default function LandingPage() {
       <footer className="border-t border-line">
         <div className="mx-auto flex max-w-[1160px] flex-wrap items-center justify-between gap-4 px-6 py-8 text-sm text-muted">
           <Logo />
-          <span>A senior thesis project in Software Engineering at AUCA.</span>
+          <span>{PRODUCT.tagline}</span>
         </div>
       </footer>
     </div>

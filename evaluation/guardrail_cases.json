@@ -1,5 +1,5 @@
 {
-  "about": "E3 guardrail cases (RQ2). Each case scripts what a model answers; the real prompt, gateway, guardrails and storage then run. 'finding' names a finding by its type and is replaced by the id the prompt gave it (F1, F2, ...). expect: 'blocked' + code, 'accepted', or 'fallback' (no provider answered, rule-based suggestions shown).",
+  "about": "E3 guardrail cases. Each case scripts what a model answers; the real prompt, gateway, guardrails and storage then run. 'finding' names a finding by its type and is replaced by the id the prompt gave it (F1, F2, ...). expect: 'blocked' + code, 'accepted', or 'fallback' (no provider answered, rule-based suggestions shown).",
   "fixtures": {
     "customers": {
       "file": "messy_customers.csv",

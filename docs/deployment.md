@@ -1,4 +1,4 @@
-# Deployment (A9)
+# Deployment
 
 Three parts: the website on Vercel, the API as a container, and Supabase for sign-in and the
 database (already set up). Each step that signs in to a provider is done by the project owner.

@@ -102,7 +102,7 @@ def table_summary(report: AnalysisReport, frame: pd.DataFrame) -> dict:
 
 def known_findings(report: AnalysisReport, frame: pd.DataFrame) -> list[tuple[guard.KnownFinding, rules.Draft]]:
     """The findings the AI is asked about: the same ones the rule engine sees (so the two can
-    be compared on equal terms, RQ3), most important first, under short ids F1, F2, ..."""
+    be compared on equal terms), most important first, under short ids F1, F2, ..."""
     drafts = rules.collect(report, frame)[:MAX_FINDINGS]
     return [
         (guard.KnownFinding(id=f"F{n}", rule_id=d.rule_id, finding=d.finding), d)

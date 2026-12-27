@@ -1,4 +1,4 @@
-"""E3: do the guardrails block invalid and unsafe AI suggestions? (RQ2)
+"""E3: do the guardrails block invalid and unsafe AI suggestions?
 
 Each case in guardrail_cases.json scripts a model's answer (or a provider failure). The
 case then runs through the real path: upload -> checks -> prompt -> gateway -> guardrail

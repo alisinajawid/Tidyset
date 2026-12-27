@@ -36,7 +36,7 @@ from app.schemas.common import ColumnType
 from app.schemas.profile import ColumnProfile, DatasetProfile, NumericStats
 
 # ---------------------------------------------------------------- thresholds
-# Kept here, named and documented, so the thesis can state them exactly.
+# Kept here, named and documented, so the documentation can state them exactly.
 
 TYPE_MATCH_THRESHOLD = 0.95  # share of values that must parse as a number/date
 ID_UNIQUE_THRESHOLD = 0.95  # share of distinct values for a likely identifier
